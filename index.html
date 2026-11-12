@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Quiet Quarry – Asteroid Miner</title>
+<style>
+:root{color-scheme:light;--bg:#dedad2;--bg2:#cdc8be;--ink:#38352f;--mute:#7a756b;--p1:#b3ada1;--p2:#968f82;--iron:#a58f76;--gold:#b89d62;--gem:#7f9a94;--ship:#4a463f;--glow:#f6f3ec;--panel:#eeebe4;--line:#b9b3a7;--pirate:#9b5f52;--cobalt:#6f8aa3;--void:#8d7b9c;--core:#b5755c}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#25231f;--bg2:#2f2c27;--ink:#e4e0d6;--mute:#928c80;--p1:#6f6a60;--p2:#57534b;--iron:#a58f76;--gold:#c2a869;--gem:#86a39c;--ship:#d9d4c8;--glow:#f1ede2;--panel:#2f2c27;--line:#47433c;--pirate:#b8776a;--cobalt:#7f9bb4;--void:#9c8aad;--core:#c4866c}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#25231f;--bg2:#2f2c27;--ink:#e4e0d6;--mute:#928c80;--p1:#6f6a60;--p2:#57534b;--iron:#a58f76;--gold:#c2a869;--gem:#86a39c;--ship:#d9d4c8;--glow:#f1ede2;--panel:#2f2c27;--line:#47433c;--pirate:#b8776a;--cobalt:#7f9bb4;--void:#9c8aad;--core:#c4866c}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 ui-monospace,"SF Mono",Menlo,Consolas,monospace;overflow:hidden;touch-action:none}
+:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+#hud{position:fixed;left:0;right:0;top:env(safe-area-inset-top,0px);padding:12px 16px;display:flex;gap:20px;align-items:flex-start;flex-wrap:wrap;pointer-events:none}
+.stat{min-width:120px}.stat b{display:block;font-weight:600}
+.bar{height:8px;background:var(--bg2);border:1px solid var(--line);margin-top:3px;width:130px}.bar i{display:block;height:100%;background:var(--p2);width:50%}
+#hint{position:fixed;left:0;right:0;bottom:calc(18px + env(safe-area-inset-bottom,0px));text-align:center;color:var(--mute);pointer-events:none}
+#tools{position:fixed;right:12px;top:calc(10px + env(safe-area-inset-top,0px));display:flex;gap:6px}
+button{font:inherit;color:var(--ink);background:var(--panel);border:2px solid var(--line);padding:7px 12px;cursor:pointer}
+button:hover:not(:disabled){border-color:var(--ink)}button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}button:disabled{opacity:.45;cursor:default}
+.ov{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:color-mix(in srgb,var(--bg) 78%,transparent);padding:16px;overflow:auto}
+.ov.on{display:flex}
+.card{background:var(--panel);border:2px solid var(--line);padding:24px;max-width:460px;width:100%}
+h1{font-size:28px;margin:0 0 4px;letter-spacing:.5px}h2{font-size:20px;margin:0 0 10px}p{margin:8px 0}.mute{color:var(--mute)}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.modes button{display:block;width:100%;text-align:left;margin-top:8px}.modes small{display:block;color:var(--mute)}
+</style></head><body>
+<canvas id="c"></canvas>
+<div id="hud"><div class="stat">Credits<b id="cr">0</b><span class="mute" id="goal"></span></div>
+<div class="stat">Cargo<b id="cg">0/12</b></div>
+<div class="stat" id="cwrap"><b id="cw"></b></div><div class="stat" id="fw">Fuel<div class="bar"><i id="fu"></i></div></div>
+<div class="stat" id="hw">Hull<div class="bar"><i id="hu"></i></div></div></div>
+<div id="tools"><button id="bm" aria-label="Toggle music">Music: on</button><button id="bs" aria-label="Toggle sound effects">Sfx: on</button></div>
+<div id="hint"></div>
+
+<div class="ov on" id="start"><div class="card">
+<h1>Quiet Quarry</h1><p class="mute">Mine drifting rocks, haul ore home, upgrade your little ship.</p>
+<p><b>Move</b> WASD or arrows<br><b>Mine</b> hold Space, or hold the mouse on a rock<br><b>Sell and refuel</b> fly into the station ring<br><b>Shop</b> press B at the station<br><b>Sound</b> Music and Sfx buttons, top right</p>
+<div class="modes" id="modes"></div></div></div>
+
+<div class="ov" id="shop"><div class="card"><h2>Station shop</h2><p class="mute" id="shc"></p><div id="shl"></div><p><button id="shx">Back to mining (B)</button></p></div></div>
+<div class="ov" id="end"><div class="card"><h2 id="et"></h2><p id="eb"></p><p><button id="er">Play again</button> <button id="em">Choose mode</button></p></div></div>
+
+<script>
+const $=id=>document.getElementById(id),cv=$('c'),ctx=cv.getContext('2d');
+let W,H;function rs(){const d=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;cv.width=W*d;cv.height=H*d;ctx.setTransform(d,0,0,d,0,0)}addEventListener('resize',rs);rs();
+const col={};function rc(){const s=getComputedStyle(document.documentElement);['bg','bg2','ink','mute','p1','p2','iron','gold','gem','ship','glow','line','pirate','cobalt','void','core'].forEach(k=>col[k]=s.getPropertyValue('--'+k).trim())}rc();matchMedia('(prefers-color-scheme: dark)').addEventListener('change',rc);
+const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+const R=Math.random,rr=(a,b)=>a+R()*(b-a);
+
+/* ---------- audio: synthesized cozy jazz + blocky sfx ---------- */
+let AC,musicG,sfxG,nb,mOn=true,sOn=true,nextT=0,bar=0,beat=0,mi=4;
+const mf=m=>440*Math.pow(2,(m-69)/12);
+function initAudio(){if(AC)return;try{AC=new(window.AudioContext||window.webkitAudioContext)()}catch(e){return}
+const m=AC.createGain(),cp=AC.createDynamicsCompressor();m.connect(cp);cp.connect(AC.destination);musicG=AC.createGain();musicG.gain.value=.55;sfxG=AC.createGain();sfxG.gain.value=.8;
+const dl=AC.createDelay(1),fb=AC.createGain(),lp=AC.createBiquadFilter();dl.delayTime.value=.34;fb.gain.value=.32;lp.type='lowpass';lp.frequency.value=1700;
+musicG.connect(m);musicG.connect(dl);dl.connect(lp);lp.connect(fb);fb.connect(dl);lp.connect(m);const sl=AC.createBiquadFilter();sl.type='lowpass';sl.frequency.value=6500;sfxG.connect(sl);sl.connect(m);
+nb=AC.createBuffer(1,AC.sampleRate,AC.sampleRate);const d=nb.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=R()*2-1;
+nextT=AC.currentTime+.15;setInterval(sched,100);applyVol()}
+function applyVol(){if(!AC)return;musicG.gain.value=mOn?.55:0;sfxG.gain.value=sOn?.8:0}
+function tone(dst,t,f,dur,type,vol,att,f2){const o=AC.createOscillator(),g=AC.createGain();o.type=type;o.frequency.setValueAtTime(f,t);if(f2)o.frequency.exponentialRampToValueAtTime(f2,t+dur);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vol,t+(att||.01));g.gain.exponentialRampToValueAtTime(.0001,t+dur);o.connect(g);g.connect(dst);o.start(t);o.stop(t+dur+.05)}
+function noise(dst,t,dur,vol,fr,q,type){const s=AC.createBufferSource(),f=AC.createBiquadFilter(),g=AC.createGain();s.buffer=nb;f.type=type||'bandpass';f.frequency.value=fr;f.Q.value=q;g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.0001,t+dur);s.connect(f);f.connect(g);g.connect(dst);s.start(t,R()*.5);s.stop(t+dur+.02)}
+const BEAT=60/76;
+const CH=[{r:[53,57,60,64],b:[38,41,45,44]},{r:[53,59,64,69],b:[43,47,50,49]},{r:[52,55,59,62],b:[48,52,55,46]},{r:[55,61,64,67],b:[45,43,40,39]}];
+const SC=[57,59,60,62,64,65,67,69,71,72,74,76];
+function comp(t,c,dur,v){c.r.forEach((n,i)=>{tone(musicG,t+i*.014,mf(n),dur,'sine',v,.02);tone(musicG,t+i*.014,mf(n+12),dur*.6,'triangle',v*.22,.02)})}
+function sched(){if(!AC)return;if(nextT<AC.currentTime-1)nextT=AC.currentTime+.1;
+while(nextT<AC.currentTime+.3){const t=nextT,c=CH[bar%4],b=beat,sw=BEAT*.66;
+tone(musicG,t,mf(c.b[b]),BEAT*.85,'triangle',.3,.015);tone(musicG,t,mf(c.b[b]),BEAT*.5,'sine',.2,.01);
+if(b==0)comp(t,c,BEAT*2.2,.075);if(b==2&&R()<.65)comp(t+sw,c,BEAT*.5,.05);if(b==3&&R()<.3)comp(t+sw,c,BEAT*.4,.04);
+noise(musicG,t,.06,b%2?.05:.025,7000,1,'highpass');if(R()<.7)noise(musicG,t+sw,.05,.02,7500,1,'highpass');
+if(R()<.55&&!(bar%8==7&&b>1)){const off=R()<.5?0:sw;mi=Math.max(0,Math.min(SC.length-1,mi+[-2,-1,-1,0,1,1,2][Math.floor(R()*7)]));const n=SC[mi],d=BEAT*rr(.5,1.6);
+tone(musicG,t+off,mf(n),d,'triangle',.06,.03);tone(musicG,t+off,mf(n)*2,d*.6,'sine',.012,.03)}
+beat++;if(beat==4){beat=0;bar++}nextT+=BEAT}}
+const pv=()=>1+(R()-.5)*.06;
+function bl(t,f,dur,type,vol,att,f2,lp){const o=AC.createOscillator(),e=AC.createGain();o.type=type;o.frequency.setValueAtTime(f,t);if(f2)o.frequency.exponentialRampToValueAtTime(f2,t+dur);e.gain.setValueAtTime(0,t);e.gain.linearRampToValueAtTime(vol,t+att);e.gain.setTargetAtTime(0,t+att,dur/4);o.connect(e);let out=e;if(lp){const q=AC.createBiquadFilter();q.type='lowpass';q.frequency.value=lp;e.connect(q);out=q}out.connect(sfxG);o.start(t);o.stop(t+dur+.1)}
+function nz(t,dur,vol,fr,q,type){const s=AC.createBufferSource(),f=AC.createBiquadFilter(),e=AC.createGain();s.buffer=nb;f.type=type;f.frequency.value=fr;f.Q.value=q;e.gain.setValueAtTime(0,t);e.gain.linearRampToValueAtTime(vol,t+.004);e.gain.exponentialRampToValueAtTime(.0001,t+dur);s.connect(f);f.connect(e);e.connect(sfxG);s.start(t,R()*.5);s.stop(t+dur+.02)}
+const S={
+mine(t){nz(t,.05,.16,900+R()*500,1.4,'bandpass');bl(t,120*pv(),.07,'sine',.14,.003,80)},
+hit(t){nz(t,.05,.14,1500+R()*400,1.6,'bandpass');bl(t,200*pv(),.06,'triangle',.1,.003,120,1800)},
+brk(t){nz(t,.22,.3,700,.6,'lowpass');nz(t+.03,.12,.16,1800,1.2,'bandpass');bl(t,150,.2,'sine',.28,.004,50);bl(t+.02,95,.18,'triangle',.14,.004,55)},
+pop(t){const f=620*pv();bl(t,f,.09,'sine',.14,.003,f*1.8);bl(t+.02,f*2,.06,'sine',.04,.003)},
+sell(t){[0,4,7,12].forEach((n,i)=>{const f=mf(76+n);bl(t+i*.075,f,.32,'sine',.12,.004);bl(t+i*.075,f*2,.2,'sine',.03,.004)})},
+up(t){bl(t,220,.45,'sine',.16,.002);bl(t,607,.3,'sine',.08,.002);bl(t,1188,.18,'sine',.04,.002);nz(t,.06,.14,3200,2,'bandpass');[0,4,7,11,12].forEach((n,i)=>bl(t+.3+i*.07,mf(76+n),.22,'triangle',.08,.004))},
+hurt(t){bl(t,210,.22,'triangle',.2,.004,75,900);nz(t,.14,.2,300,.8,'lowpass')},
+no(t){bl(t,170,.12,'sine',.14,.004,125);bl(t+.09,150,.12,'sine',.12,.004,105)},
+pew(t){bl(t,820*pv(),.11,'sine',.05,.003,300,2500)},
+pdie(t){nz(t,.3,.3,600,.7,'lowpass');bl(t,260,.28,'triangle',.14,.004,60,1200)},
+horn(t){bl(t,mf(50),.6,'triangle',.14,.06,0,900);bl(t+.35,mf(57),.8,'triangle',.14,.06,0,900)},
+clear(t){[0,7].forEach((n,i)=>bl(t+i*.12,mf(67+n),.4,'sine',.1,.005))},
+level(t){[0,4,7,12,16].forEach((n,i)=>{bl(t+i*.09,mf(69+n),.4,'triangle',.1,.005);bl(t+i*.09,mf(81+n),.25,'sine',.03,.005)})}};
+function sfx(n){if(AC&&sOn)S[n](AC.currentTime)}
+
+/* ---------- game data ---------- */
+const MODES={cozy:{n:'Cozy',goal:1200,fuel:false,dmg:false,sp:1,d:'No fuel, no damage. Earn 1,200 credits.'},classic:{n:'Classic',goal:2500,fuel:true,dmg:true,sp:1,d:'Fuel and hull matter. Earn 2,500 credits.'},hard:{n:'Deep Haul',goal:5000,fuel:true,dmg:true,sp:2,d:'Faster rocks, thirstier engine. Earn 5,000 credits.'},career:{n:'Career',goal:0,fuel:false,dmg:true,sp:1,career:true,d:'50 levels a chapter, 2 pirate waves each. Pirates get tougher every wave.'}};
+const ORE={stone:{v:1,h:1,c:'p2',w:.55,n:'Stone'},iron:{v:4,h:1.5,c:'iron',w:.25,n:'Iron'},gold:{v:10,h:2,c:'gold',w:.14,n:'Gold'},gem:{v:25,h:3,c:'gem',w:.06,n:'Gem'},cobalt:{v:30,h:3.4,c:'cobalt',w:.12,n:'Cobalt',t:1,minD:900},void:{v:70,h:5,c:'void',w:.1,n:'Void crystal',t:2,minD:1900},core:{v:160,h:8,c:'core',w:.08,n:'Starcore',t:3,minD:3200}};
+const UP={laser:{n:'Mining laser',b:40,d:l=>14+8*l+SHIPS[g?g.tier:0].pw+' damage/s'},cargo:{n:'Cargo hold',b:30,d:l=>12+8*l+SHIPS[g?g.tier:0].cap+' slots'},engine:{n:'Engine',b:35,d:l=>'thrust '+(420+70*l)},tank:{n:'Fuel tank',b:30,d:l=>100+40*l+' fuel'}};
+const MAXL=6;let g=null,keys={},mouse={x:0,y:0,down:false},mode='classic';
+const pw=()=>14+8*g.up.laser+SHIPS[g.tier].pw,cap=()=>12+8*g.up.cargo+SHIPS[g.tier].cap,maxHull=()=>SHIPS[g.tier].hull,th=()=>420+70*g.up.engine,mfuel=()=>100+40*g.up.tank,load=()=>Object.values(g.cargo).reduce((a,b)=>a+b,0),cost=k=>Math.round(UP[k].b*Math.pow(1.7,g.up[k]));
+const stars=Array.from({length:110},()=>[R()*1600,R()*1600,R()<.2?3:2]);
+
+function mkCells(r,type){const cs=6,n=Math.ceil(r/cs),c=[];for(let i=-n;i<=n;i++)for(let j=-n;j<=n;j++)if(Math.hypot(i,j)*cs+(R()-.5)*cs*1.2<=r)c.push([i*cs,j*cs,type!='stone'&&R()<.22?2:(R()<.4?1:0)]);return c}
+function spawn(init){const s=g.ship;let x,y,t=0;do{const a=R()*6.283,d=init?rr(230,800):rr(780,950);x=s.x+Math.cos(a)*d;y=s.y+Math.sin(a)*d}while(Math.hypot(x,y)<170&&++t<20);
+let q=R(),type='stone';const dd=Math.hypot(x,y);for(const k of['core','void','cobalt','gem','gold','iron']){const o=ORE[k],wt=o.minD&&dd<o.minD?0:o.w;if(q<wt*.8){type=k;break}q-=wt*.8}
+const r=rr(18,52),a=R()*6.283,v=rr(6,26)*g.M.sp;g.rocks.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,r,type,hp:r*1.2*ORE[type].h,fl:0,cells:mkCells(r,type)});g.rocks[g.rocks.length-1].max=g.rocks[g.rocks.length-1].hp}
+function newGame(m){mode=m;const M=MODES[m];g={m,M,t:0,ship:{x:0,y:-150,vx:0,vy:0,a:-1.57,inv:0},rocks:[],drops:[],ps:[],fl:[],cargo:{stone:0,iron:0,gold:0,gem:0},credits:0,earned:0,up:{laser:0,cargo:0,engine:0,tank:0},tier:0,pirates:[],bul:[],lockT:0,fuel:100,hull:100,shake:0,paused:false,over:false,mt:0,docked:false,beam:null,thr:false,full:0};if(M.career){const sv=store.get('qq_career',null);g.c={ch:sv?sv.ch:1,lv:sv?sv.lv:1,wi:1,state:'prep',timer:20,left:0,st:0,w:1};if(sv){g.credits=sv.credits;g.up=sv.up;g.tier=sv.tier}}g.hull=maxHull();
+for(let i=0;i<28;i++)spawn(true);$('start').classList.remove('on');$('end').classList.remove('on');$('shop').classList.remove('on');$('fw').style.display=M.fuel?'':'none';$('hw').style.display=M.dmg?'':'none';$('cwrap').style.display=M.career?'':'none'}
+const SHIPS=[{n:'Pebble',cost:0,hull:100,pw:0,cap:0,m:'stone, iron, gold, gem'},{n:'Prospector',cost:350,hull:130,pw:8,cap:6,m:'+ cobalt'},{n:'Driller',cost:1800,hull:170,pw:18,cap:12,m:'+ void crystal'},{n:'Titan',cost:6000,hull:220,pw:30,cap:20,m:'+ starcore'}];
+const LEVELS=50,PIR={base:5,add:5,maxAlive:8,maxWave:40,hp:60,dmg:7,step:.1},pN=w=>Math.min(PIR.maxWave,PIR.base+PIR.add*(w-1)),pHp=w=>PIR.hp*(1+PIR.step*(w-1)),pDm=w=>PIR.dmg*(1+PIR.step*(w-1));
+function saveCareer(){if(g&&g.c)store.set('qq_career',{ch:g.c.ch,lv:g.c.lv,credits:g.credits,up:g.up,tier:g.tier})}
+function spawnPirate(w){const s=g.ship,a=R()*6.283,d=rr(620,760);g.pirates.push({pir:true,x:s.x+Math.cos(a)*d,y:s.y+Math.sin(a)*d,vx:0,vy:0,a:0,w,hp:pHp(w),max:pHp(w),fl:0,cd:rr(.8,2),orb:R()<.5?1:-1,rng:rr(150,230),r:14+Math.min(8,w*.08),len:1+Math.min(.6,w*.006)})}
+function killPirate(p){sfx('pdie');burst(p.x,p.y,'pirate',14);burst(p.x,p.y,'p2',8);const v=Math.round(2+p.w*.5);g.credits+=v;g.earned+=v;say(p.x,p.y-20,'+'+v,'gold');g.pirates.splice(g.pirates.indexOf(p),1);g.beam=null}
+function updPirates(dt){const s=g.ship;
+for(const p of g.pirates){const w=p.w,dx=s.x-p.x,dy=s.y-p.y,d=Math.hypot(dx,dy)||1,ux=dx/d,uy=dy/d;let tx=0,ty=0;
+if(d<p.rng*.7){tx-=ux;ty-=uy}else if(d>p.rng*1.15){tx+=ux;ty+=uy}
+const k=w>=8?1:.3;tx-=uy*p.orb*k;ty+=ux*p.orb*k;
+for(const r of g.rocks){const rx=p.x-r.x,ry=p.y-r.y,rd=Math.hypot(rx,ry),m=r.r+50;if(rd<m&&rd>0){tx+=rx/rd*(m-rd)/m*2;ty+=ry/rd*(m-rd)/m*2}}
+for(const q of g.pirates){if(q===p)continue;const rx=p.x-q.x,ry=p.y-q.y,rd=Math.hypot(rx,ry);if(rd<70&&rd>0){tx+=rx/rd*(70-rd)/70;ty+=ry/rd*(70-rd)/70}}
+const tl=Math.hypot(tx,ty)||1,sp=Math.min(230,80+w*3),e=Math.min(1,dt*(1.5+w*.03));p.vx+=(tx/tl*sp-p.vx)*e;p.vy+=(ty/tl*sp-p.vy)*e;p.x+=p.vx*dt;p.y+=p.vy*dt;if(p.fl>0)p.fl-=dt;
+if(w>=15&&R()<dt*.25)p.orb*=-1;
+p.a+=wrap(Math.atan2(dy,dx)-p.a)*Math.min(1,dt*8);
+p.cd-=dt;if(p.cd<=0&&d<420&&!g.docked){const lead=Math.min(1,.05+w*.01),tt=d/260,qx=s.x+s.vx*tt*lead-p.x,qy=s.y+s.vy*tt*lead-p.y,a=Math.atan2(qy,qx)+(R()-.5)*2*Math.max(.03,.4-w*.004);g.bul.push({x:p.x,y:p.y,vx:Math.cos(a)*260,vy:Math.sin(a)*260,l:2.2,dmg:pDm(w)});p.cd=Math.max(.55,2.2-w*.02)*rr(.8,1.2);sfx('pew')}}
+for(const b of g.bul){b.l-=dt;b.x+=b.vx*dt;b.y+=b.vy*dt;if(Math.hypot(b.x-s.x,b.y-s.y)<13){if(g.docked)b.l=0;else if(s.inv<=0){g.hull-=b.dmg;s.inv=.2;g.shake=6;sfx('hurt');b.l=0}}else for(const r of g.rocks)if(Math.hypot(b.x-r.x,b.y-r.y)<r.r){b.l=0;break}}
+g.bul=g.bul.filter(b=>b.l>0)}
+function careerTick(dt){const c=g.c,s=g.ship;updPirates(dt);
+if(c.state=='prep'){c.timer-=dt;if(c.timer<=0){c.state='fight';c.w=(c.ch-1)*100+(c.lv-1)*2+c.wi;c.left=pN(c.w);c.st=0;say(s.x,s.y-60,'Wave '+c.wi+' of 2','ink');sfx('horn')}}
+else{c.st-=dt;if(c.left>0&&c.st<=0&&g.pirates.length<PIR.maxAlive){spawnPirate(c.w);c.left--;c.st=.45}
+if(c.left<=0&&!g.pirates.length){if(c.wi==1){c.wi=2;c.state='prep';c.timer=10;sfx('clear')}
+else{const bn=30+c.lv*6;g.credits+=bn;g.earned+=bn;say(s.x,s.y-60,'Level '+c.lv+' clear +'+bn,'gold');sfx('level');
+const cb=store.get('qq_best_career',{v:0}),v=c.ch*100+c.lv;if(v>cb.v)store.set('qq_best_career',{v,ch:c.ch,lv:c.lv});
+if(c.lv>=LEVELS){c.ch++;c.lv=1;c.wi=1;saveCareer();end(true,'Chapter '+(c.ch-1)+' cleared.')}else{c.lv++;c.wi=1;c.state='prep';c.timer=15;saveCareer()}}}}}
+function careerEnd(win,msg){const c=g.c;$('et').textContent=win?'Chapter cleared':'Ship lost';$('eb').innerHTML=win?msg+' Chapter '+c.ch+' is next.':msg+' You were on chapter '+c.ch+', level '+c.lv+'. Progress from your last docking is saved.';$('er').textContent=win?'Next chapter':'Retry level';$('end').classList.add('on')}
+function drawPirates(){for(const p of g.pirates){ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.a);const L=p.len;ctx.fillStyle=p.fl>0?col.glow:col.pirate;ctx.fillRect(-20*L,-4,40*L,8);ctx.fillRect(18*L,-2,8,4);ctx.fillRect(-14*L,-11,10,4);ctx.fillRect(-14*L,7,10,4);ctx.fillStyle=col.ink;ctx.fillRect(-2*L,-2,6,4);ctx.restore();if(p.hp<p.max-.1){ctx.fillStyle=col.bg2;ctx.fillRect(p.x-16,p.y-p.r-12,32,4);ctx.fillStyle=col.ink;ctx.fillRect(p.x-16,p.y-p.r-12,32*Math.max(0,p.hp/p.max),4)}}ctx.fillStyle=col.pirate;for(const b of g.bul)ctx.fillRect(b.x-3,b.y-3,6,6)}
+function say(x,y,t,c){g.fl.push({x,y,t,c,l:1.2})}
+function burst(x,y,c,n){for(let i=0;i<n;i++){const a=R()*6.283,v=rr(30,170);g.ps.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,l:rr(.4,.9),c,s:rr(3,6)})}}
+function sell(){let tot=0;for(const k in g.cargo){tot+=g.cargo[k]*ORE[k].v;g.cargo[k]=0}if(tot){g.credits+=tot;g.earned+=tot;say(0,-80,'+'+tot,'gold');sfx('sell');saveCareer()}}
+function end(win,msg){if(g.over)return;g.over=true;$('er').textContent='Play again';if(g.c)return careerEnd(win,msg);const k='qq_best_'+g.m,b=store.get(k,{earned:0,time:0});b.earned=Math.max(b.earned,g.earned);if(win&&(!b.time||g.t<b.time))b.time=g.t;store.set(k,b);
+$('et').textContent=win?'Quota reached':'Run over';$('eb').innerHTML=(win?'You earned '+g.M.goal+' credits in '+fmt(g.t)+'.':msg+' You earned '+g.earned+' of '+g.M.goal+' credits.')+'<br><span class="mute">Best in '+g.M.n+': '+b.earned+' credits'+(b.time?', fastest win '+fmt(b.time):'')+'</span>';$('end').classList.add('on')}
+const fmt=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
+const wrap=a=>{while(a>Math.PI)a-=6.283;while(a<-Math.PI)a+=6.283;return a};
+
+function upd(dt){const s=g.ship,M=g.M;g.t+=dt;
+let ix=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0),iy=(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0);g.thr=false;let ta=null;
+if(ix||iy){const l=Math.hypot(ix,iy);ix/=l;iy/=l;if(!M.fuel||g.fuel>0){s.vx+=ix*th()*dt;s.vy+=iy*th()*dt;if(M.fuel)g.fuel-=dt*(M.sp>1?6.5:4.5);g.thr=true;ta=Math.atan2(iy,ix)}}
+const k=Math.pow(.3,dt);s.vx*=k;s.vy*=k;s.x+=s.vx*dt;s.y+=s.vy*dt;if(s.inv>0)s.inv-=dt;
+const d0=Math.hypot(s.x,s.y);g.docked=d0<110;
+if(g.docked){if(load())sell();g.fuel=Math.min(mfuel(),g.fuel+dt*45);g.hull=Math.min(maxHull(),g.hull+dt*20)}
+g.fuel=Math.min(g.fuel,mfuel());
+/* mining */
+g.beam=null;const mining=(keys[' ']||mouse.down)&&!g.docked;
+if(mining){const ax=mouse.down?mouse.x+s.x-W/2:s.x,ay=mouse.down?mouse.y+s.y-H/2:s.y;let best=null,bd=1e9;
+for(const r of g.rocks){const ds=Math.hypot(r.x-s.x,r.y-s.y)-r.r;if(ds<170){const da=Math.hypot(r.x-ax,r.y-ay);if(da<bd){bd=da;best=r}}}for(const p of g.pirates){if(Math.hypot(p.x-s.x,p.y-s.y)-p.r<230){const da=Math.hypot(p.x-ax,p.y-ay)-5000;if(da<bd){bd=da;best=p}}}
+if(best){const need=best.pir?0:ORE[best.type].t||0;ta=Math.atan2(best.y-s.y,best.x-s.x);if(need>g.tier){best=null;if(g.lockT<=0){g.lockT=1.5;say(s.x,s.y-30,'Needs '+SHIPS[need].n,'ink');sfx('no')}}else{g.beam=best;best.hp-=pw()*dt*(best.pir?.9:1);best.fl=.08;g.mt-=dt;if(g.mt<=0){sfx(best.pir?'hit':'mine');g.mt=.16}}if(best&&best.pir&&best.hp<=0){killPirate(best);best=null}
+if(best&&!best.pir&&best.hp<=0){sfx('brk');burst(best.x,best.y,ORE[best.type].c=='p2'?'p1':ORE[best.type].c,14);burst(best.x,best.y,'p2',10);const n=Math.ceil(best.r/14);for(let i=0;i<n;i++){const a=R()*6.283,v=rr(40,120);g.drops.push({x:best.x,y:best.y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,type:best.type,l:40})}g.rocks.splice(g.rocks.indexOf(best),1);g.beam=null}}}
+if(ta!==null)s.a+=wrap(ta-s.a)*Math.min(1,dt*10);
+/* rocks */
+for(const r of g.rocks){r.x+=r.vx*dt;r.y+=r.vy*dt;if(r.fl>0)r.fl-=dt;const dx=s.x-r.x,dy=s.y-r.y,d=Math.hypot(dx,dy),m=r.r+11;
+if(d<m&&d>0){const nx=dx/d,ny=dy/d;s.x=r.x+nx*m;s.y=r.y+ny*m;const rel=(s.vx-r.vx)*nx+(s.vy-r.vy)*ny;if(rel<0){s.vx-=1.6*rel*nx;s.vy-=1.6*rel*ny;if(M.dmg&&-rel>110&&s.inv<=0){g.hull-=Math.min(30,(-rel-110)*.12+4);s.inv=.6;g.shake=8;sfx('hurt')}}}}
+g.rocks=g.rocks.filter(r=>Math.hypot(r.x-s.x,r.y-s.y)<1300);while(g.rocks.length<28)spawn();
+/* drops */
+for(const o of g.drops){o.l-=dt;o.x+=o.vx*dt;o.y+=o.vy*dt;o.vx*=Math.pow(.2,dt);o.vy*=Math.pow(.2,dt);const dx=s.x-o.x,dy=s.y-o.y,d=Math.hypot(dx,dy);
+if(load()<cap()){if(d<130){o.vx+=dx/d*600*dt;o.vy+=dy/d*600*dt}if(d<18){g.cargo[o.type]++;o.l=0;sfx('pop')}}else if(d<60&&g.full<=0){g.full=1.5;say(s.x,s.y-30,'Cargo full','ink');sfx('no')}}
+g.full-=dt;g.lockT-=dt;g.drops=g.drops.filter(o=>o.l>0);
+for(const p of g.ps){p.l-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=.96;p.vy*=.96}g.ps=g.ps.filter(p=>p.l>0);
+for(const f of g.fl){f.l-=dt;f.y-=30*dt}g.fl=g.fl.filter(f=>f.l>0);g.shake*=Math.pow(.01,dt);
+if(g.c)careerTick(dt);if(!g.c&&g.earned>=M.goal)end(true);else if(M.dmg&&g.hull<=0)end(false,'Your hull gave out.');else if(M.fuel&&g.fuel<=0&&Math.hypot(s.vx,s.vy)<10&&!g.docked)end(false,'Out of fuel, drifting.')}
+
+function draw(){const s=g.ship,cx=s.x+(R()-.5)*g.shake,cy=s.y+(R()-.5)*g.shake,ox=W/2-cx,oy=H/2-cy;
+ctx.fillStyle=col.bg;ctx.fillRect(0,0,W,H);ctx.fillStyle=col.p2;ctx.globalAlpha=.55;
+for(const st of stars){const x=(((st[0]-cx*.3)%1600)+1600)%1600,y=(((st[1]-cy*.3)%1600)+1600)%1600;for(let ax=x-1600*Math.floor(x/1600);ax<W;ax+=1600)for(let ay=y;ay<H;ay+=1600)ctx.fillRect(ax,ay,st[2],st[2])}ctx.globalAlpha=1;
+ctx.save();ctx.translate(ox,oy);
+/* station */
+ctx.save();ctx.rotate(g.t*.15);ctx.strokeStyle=col.line;ctx.lineWidth=2;ctx.setLineDash([10,10]);ctx.strokeRect(-110,-110,220,220);ctx.setLineDash([]);
+ctx.fillStyle=col.p2;ctx.fillRect(-30,-30,60,60);ctx.fillStyle=col.p1;ctx.fillRect(-18,-18,36,36);ctx.fillStyle=g.docked?col.gold:col.ink;ctx.fillRect(-6,-6,12,12);
+ctx.fillStyle=col.p2;ctx.fillRect(-48,-8,18,16);ctx.fillRect(30,-8,18,16);ctx.fillRect(-8,-48,16,18);ctx.fillRect(-8,30,16,18);ctx.restore();
+for(const r of g.rocks){ctx.fillStyle=col.p1;const fl=r.fl>0;for(const c of r.cells){ctx.fillStyle=c[2]==2?col[ORE[r.type].c]:c[2]?col.p2:col.p1;ctx.fillRect(r.x+c[0],r.y+c[1],6,6)}
+if(fl){ctx.globalAlpha=.4;ctx.fillStyle=col.glow;for(const c of r.cells)ctx.fillRect(r.x+c[0],r.y+c[1],6,6);ctx.globalAlpha=1}
+if(r.hp<r.max-.1){ctx.fillStyle=col.bg2;ctx.fillRect(r.x-16,r.y-r.r-12,32,4);ctx.fillStyle=col.ink;ctx.fillRect(r.x-16,r.y-r.r-12,32*Math.max(0,r.hp/r.max),4)}}
+for(const o of g.drops){ctx.fillStyle=o.type=='stone'?col.p2:col[ORE[o.type].c];ctx.globalAlpha=o.l<4?o.l/4:1;ctx.fillRect(o.x-4,o.y-4,8,8);ctx.globalAlpha=1;ctx.strokeStyle=col.ink;ctx.lineWidth=1;ctx.strokeRect(o.x-3.5,o.y-3.5,7,7)}
+if(g.beam){const b=g.beam,a=Math.atan2(b.y-s.y,b.x-s.x),ex=b.x-Math.cos(a)*b.r*.8,ey=b.y-Math.sin(a)*b.r*.8;ctx.strokeStyle=col.gold;ctx.lineWidth=3;ctx.setLineDash([8,5]);ctx.lineDashOffset=-g.t*60;ctx.beginPath();ctx.moveTo(s.x,s.y);ctx.lineTo(ex,ey);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle=col.glow;ctx.fillRect(ex+rr(-6,6),ey+rr(-6,6),4,4)}
+drawPirates();for(const p of g.ps){ctx.globalAlpha=Math.min(1,p.l*2);ctx.fillStyle=col[p.c];ctx.fillRect(p.x,p.y,p.s,p.s)}ctx.globalAlpha=1;
+ctx.save();ctx.translate(s.x,s.y);ctx.rotate(s.a);if(g.thr){ctx.fillStyle=col.iron;ctx.fillRect(-18-rr(0,8),-3,10,6)}
+if(s.inv>0&&Math.floor(g.t*20)%2)ctx.globalAlpha=.4;ctx.fillStyle=col.ship;ctx.beginPath();ctx.moveTo(15,0);ctx.lineTo(-11,-10);ctx.lineTo(-6,0);ctx.lineTo(-11,10);ctx.closePath();ctx.fill();ctx.fillStyle=col.gold;ctx.fillRect(2,-2,5,4);if(g.tier>0){ctx.fillStyle=col.ship;ctx.fillRect(-9,-13,7,3);ctx.fillRect(-9,10,7,3)}if(g.tier>1)ctx.fillRect(-15,-4,5,8);if(g.tier>2){ctx.fillStyle=col.core;ctx.fillRect(-4,-1,6,2)}ctx.restore();
+ctx.font='14px ui-monospace,Menlo,monospace';ctx.textAlign='center';for(const f of g.fl){ctx.globalAlpha=Math.min(1,f.l*2);ctx.fillStyle=col[f.c];ctx.fillText(f.t,f.x,f.y)}ctx.globalAlpha=1;ctx.restore();
+const d=Math.hypot(s.x,s.y);if(d>320){const a=Math.atan2(-s.y,-s.x),m=60,x=W/2+Math.cos(a)*Math.min(W/2-m,(H/2-m)*Math.abs(Math.cos(a)/Math.sin(a)||99)),y=H/2+Math.sin(a)*Math.min(H/2-m,(W/2-m)*Math.abs(Math.sin(a)/Math.cos(a)||99));
+ctx.save();ctx.translate(x,y);ctx.rotate(a);ctx.fillStyle=col.ink;ctx.beginPath();ctx.moveTo(10,0);ctx.lineTo(-7,-7);ctx.lineTo(-7,7);ctx.fill();ctx.restore();ctx.fillStyle=col.mute;ctx.textAlign='center';ctx.fillText('station '+Math.round(d/10)+'m',x,y+22)}}
+
+function hud(){$('cr').textContent=g.credits;const l=load();$('cg').textContent=l+'/'+cap();$('cg').style.opacity=l>=cap()?.55:1;$('fu').style.width=Math.max(0,g.fuel/mfuel()*100)+'%';$('hu').style.width=Math.max(0,g.hull/maxHull()*100)+'%';
+if(g.c){const c=g.c;$('goal').textContent='Ch '+c.ch+' · Level '+c.lv+'/'+LEVELS+' · '+SHIPS[g.tier].n;$('cw').textContent=c.state=='prep'?'Wave '+c.wi+'/2 in '+Math.ceil(c.timer)+'s (Enter: start)':'Wave '+c.wi+'/2: '+(c.left+g.pirates.length)+' pirates left'}else $('goal').textContent='goal '+g.M.goal+' · '+SHIPS[g.tier].n;
+$('hint').textContent=g.docked?'Docked: cargo sold, ship refueled. Press B for the shop.':(g.M.fuel&&g.fuel<mfuel()*.25?'Low fuel. Head back to the station.':(g.c&&g.c.state=='fight'&&g.c.w<4?'Pirates! Hold Space near them to zap them.':g.t<20?'Hold Space near a rock to mine it.':''))}
+let last=0;function loop(t){requestAnimationFrame(loop);const dt=Math.min(.05,(t-last)/1000||0);last=t;if(!g){ctx.fillStyle=col.bg;ctx.fillRect(0,0,W,H);return}if(!g.over&&!g.paused)upd(dt);draw();hud()}
+requestAnimationFrame(loop);
+
+/* ---------- shop, input, menus ---------- */
+function shopUI(){$('shc').textContent='You have '+g.credits+' credits.';$('shl').innerHTML='';for(const k in UP){const l=g.up[k],c=cost(k),row=document.createElement('div');row.className='row';
+row.innerHTML='<div><b>'+UP[k].n+'</b> <span class="mute">lv '+(l+1)+'</span><br><span class="mute">'+UP[k].d(l)+(l<MAXL?' → '+UP[k].d(l+1):' (max)')+'</span></div>';
+const b=document.createElement('button');b.textContent=l<MAXL?'Buy '+c:'Max';b.disabled=l>=MAXL||g.credits<c;b.onclick=()=>{g.credits-=c;g.up[k]++;sfx('up');saveCareer();shopUI()};row.appendChild(b);$('shl').appendChild(row)}const n=SHIPS[g.tier+1],r2=document.createElement('div');r2.className='row';if(n){r2.innerHTML='<div><b>Ship: '+SHIPS[g.tier].n+'</b><br><span class="mute">Next: '+n.n+' (hull '+n.hull+', laser +'+n.pw+', cargo +'+n.cap+', mines '+n.m+')</span></div>';const b=document.createElement('button');b.textContent='Buy '+n.cost;b.disabled=g.credits<n.cost;b.onclick=()=>{g.credits-=n.cost;g.tier++;g.hull=maxHull();sfx('up');saveCareer();shopUI()};r2.appendChild(b)}else r2.innerHTML='<div><b>Ship: '+SHIPS[g.tier].n+'</b> <span class="mute">(max)</span></div>';$('shl').appendChild(r2)}
+function toggleShop(){if(!g||g.over)return;if(g.paused){g.paused=false;$('shop').classList.remove('on')}else if(g.docked){g.paused=true;shopUI();$('shop').classList.add('on')}else sfx('no')}
+addEventListener('keydown',e=>{const k=e.key.toLowerCase();keys[k]=true;if([' ','arrowup','arrowdown','arrowleft','arrowright'].includes(k))e.preventDefault();if(k=='b'||(k=='escape'&&g&&g.paused))toggleShop();if(k=='m')$('bm').click();if(k=='enter'&&g&&g.c&&g.c.state=='prep'&&!g.paused)g.c.timer=0});
+addEventListener('keyup',e=>{keys[e.key.toLowerCase()]=false});addEventListener('blur',()=>{keys={};mouse.down=false});
+cv.addEventListener('pointerdown',e=>{mouse.down=true;mouse.x=e.clientX;mouse.y=e.clientY;initAudio()});addEventListener('pointerup',()=>mouse.down=false);addEventListener('pointermove',e=>{mouse.x=e.clientX;mouse.y=e.clientY});
+$('bm').onclick=()=>{mOn=!mOn;$('bm').textContent='Music: '+(mOn?'on':'off');applyVol()};$('bs').onclick=()=>{sOn=!sOn;$('bs').textContent='Sfx: '+(sOn?'on':'off');applyVol()};
+$('shx').onclick=toggleShop;$('er').onclick=()=>newGame(mode);$('em').onclick=()=>{g=null;$('end').classList.remove('on');buildModes();$('start').classList.add('on')};
+function buildModes(){const el=$('modes');el.innerHTML='';for(const k in MODES){const M=MODES[k],b=store.get('qq_best_'+k,null),btn=document.createElement('button');const sv=k=='career'?store.get('qq_career',null):null;btn.innerHTML='<b>'+M.n+'</b><small>'+M.d+(sv?' Continue: chapter '+sv.ch+', level '+sv.lv+'.':'')+(b?' Best: '+b.earned+' credits'+(b.time?', win in '+fmt(b.time):''):'')+'</small>';btn.onclick=()=>{initAudio();if(AC&&AC.state=='suspended')AC.resume();newGame(k)};el.appendChild(btn)}}
+buildModes();
+</script></body></html>
